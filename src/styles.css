@@ -86,23 +86,14 @@ em.it, .it { font-family: var(--serif); font-style: italic; font-weight: 600; le
 .nav-toggle[aria-expanded="true"] span:nth-child(3) { transform: translateY(-7.5px) rotate(-45deg); }
 
 /* ---------- Hero / tunnel ---------- */
-.hero { position: relative; height: 290vh; background: var(--cream); }
-.hero-stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; }
-.tunnel { position: absolute; inset: 0; perspective: 760px; perspective-origin: 50% 52%; }
+.hero { position: relative; height: 290vh; height: 290svh; background: var(--cream); }
+.hero-stage { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; contain: layout paint; }
+.tunnel { position: absolute; inset: 0; perspective: 760px; perspective-origin: 50% 52%; pointer-events: none; contain: strict; }
 .tunnel-world { position: absolute; left: 50%; top: 52%; width: 0; height: 0; transform-style: preserve-3d; will-change: transform; }
-.t-plane, .t-wall { position: absolute; left: 0; top: 0; backface-visibility: hidden; }
-.t-plane {
-  border-radius: 4px; overflow: hidden; background: #efe6d8 center/cover no-repeat;
-  box-shadow: 0 18px 40px -20px rgba(40, 25, 10, .45); outline: 1px solid rgba(255, 255, 255, .6);
-}
+.t-plane, .t-line { position: absolute; left: 0; top: 0; backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+.t-plane { background: #efe6d8; box-shadow: 0 18px 40px -20px rgba(40, 25, 10, .45); opacity: 0; }
 .t-plane img { width: 100%; height: 100%; object-fit: cover; }
-.t-wall {
-  background:
-    repeating-linear-gradient(90deg, rgba(200, 170, 120, .22) 0 1px, transparent 1px 420px),
-    linear-gradient(90deg, rgba(255,255,255,0), rgba(255,255,255,0));
-  outline: 1px solid rgba(200, 170, 120, .18);
-}
-.t-wall.h { background: repeating-linear-gradient(0deg, rgba(200, 170, 120, .22) 0 1px, transparent 1px 420px); }
+.t-line { background: rgba(200, 170, 120, .3); }
 .hero-glow {
   position: absolute; inset: 0; pointer-events: none;
   background:
@@ -118,9 +109,11 @@ em.it, .it { font-family: var(--serif); font-style: italic; font-weight: 600; le
   display: inline-flex; align-items: center; gap: 10px; padding: 9px 18px; background: rgba(255, 255, 255, .94); border-radius: 999px;
   border: 1px solid var(--line); box-shadow: var(--shadow); font-weight: 600; font-size: 14.5px; margin-bottom: 26px;
 }
-.status-dot { width: 9px; height: 9px; border-radius: 50%; background: #2f9e57; box-shadow: 0 0 0 4px rgba(47, 158, 87, .18); animation: pulse 2s infinite; }
-.status-dot.closed { background: var(--coral); box-shadow: 0 0 0 4px rgba(232, 86, 63, .18); }
-@keyframes pulse { 50% { box-shadow: 0 0 0 7px rgba(47, 158, 87, 0); } }
+.status-dot { position: relative; width: 9px; height: 9px; flex-shrink: 0; border-radius: 50%; background: #2f9e57; }
+.status-dot::after { content: ""; position: absolute; inset: -4px; border-radius: 50%; background: currentColor; color: rgba(47, 158, 87, .35); animation: pulse 2s infinite; }
+.status-dot.closed { background: var(--coral); }
+.status-dot.closed::after { color: rgba(232, 86, 63, .35); }
+@keyframes pulse { 0% { transform: scale(.6); opacity: 1; } 100% { transform: scale(1.6); opacity: 0; } }
 .lockup { display: flex; flex-wrap: nowrap; justify-content: center; align-items: baseline; column-gap: .2em; font-size: clamp(40px, 6.4vw, 108px); line-height: .95; white-space: nowrap; }
 .lockup { filter: drop-shadow(0 0 10px rgba(251, 248, 243, .95)) drop-shadow(0 0 22px rgba(251, 244, 225, .9)); }
 .lockup .bold { font-weight: 900; letter-spacing: -.025em; word-spacing: .06em; color: var(--ink); }
@@ -363,7 +356,14 @@ em.it, .it { font-family: var(--serif); font-style: italic; font-weight: 600; le
   .container { width: calc(100% - 32px); }
   .brand-word small { display: none; }
   .brand img { width: 40px; height: 40px; }
-  .hero { height: 220vh; }
+  .hero { height: 220vh; height: 220svh; }
+  /* Phone performance: no shadows on 3D layers, no blur filters over the scene */
+  .t-plane { box-shadow: none; }
+  .lockup { filter: none; }
+  .lockup .bold, .lockup .it { text-shadow: 0 0 18px rgba(251, 248, 243, .95); }
+  .lockup .it.grad-text { text-shadow: none; }
+  .site-header { backdrop-filter: none; -webkit-backdrop-filter: none; background: rgba(251, 248, 243, .97); }
+  .hero-tagline { background: rgba(251, 248, 243, .9); }
   .hero-badge { width: 68px; height: 68px; }
   .status-pill { font-size: 11.5px; padding: 7px 12px; margin-bottom: 18px; gap: 7px; }
   .lockup { flex-direction: column; align-items: center; white-space: normal; font-size: clamp(40px, 13vw, 64px); }

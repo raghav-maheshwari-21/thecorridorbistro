@@ -6,24 +6,40 @@ const PERSPECTIVE = 760;
 const CAMERA_TRAVEL = 2700; // px of forward camera travel across the hero's scroll length
 
 /** Lay out photo planes on the tunnel walls. Narrow screens get a single
- *  axis (left/right walls only) so food & brand stay readable. */
+ *  axis (left/right walls only) and fewer planes so phones stay smooth.
+ *  The faint grid is drawn with thin line elements instead of full-size wall
+ *  layers: huge 3D layers blow up GPU memory on high-DPR phones. */
 function buildSlots(vw, vh, images) {
   const narrow = vw < 700;
-  const W = narrow ? vw * 0.4 : vw / 2, H = vh / 2;
+  const W = narrow ? vw * 0.42 : vw / 2, H = vh / 2;
   const walls = narrow ? ["L", "R"] : ["L", "R", "T", "B"];
-  const depths = narrow ? 12 : 11;
-  const step = narrow ? 290 : 330;
+  const depths = narrow ? 9 : 11;
+  const step = narrow ? 300 : 330;
   const slots = [];
   let k = 0;
-  walls.forEach((wall, wi) => {
+  if (narrow) {
+    // Phones: single-axis depth — cards angled toward the centre, alternating
+    // sides, kept above/below the wordmark so food and brand stay readable.
+    const lanes = [-0.6, 0.55, -0.32, 0.72, -0.75, 0.38];
+    const cw = Math.round(Math.min(230, vw * 0.56)), ch = Math.round(cw * 0.72);
+    for (let i = 0; i < 16; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const z = -160 - i * 230;
+      const x = side * vw * 0.36;
+      const y = lanes[i % lanes.length] * H;
+      slots.push({ key: `m${i}`, src: images[i % images.length], w: cw, h: ch, z,
+        t: `translate3d(${x}px,${y}px,${z}px) rotateY(${side * -28}deg)` });
+    }
+  }
+  if (!narrow) walls.forEach((wall, wi) => {
     for (let d = 0; d < depths; d++) {
       const z = -120 - d * step - (wi % 2) * step * 0.5;
       const lane = (d + wi) % 2 === 0 ? -1 : 1;
       const jitter = ((k * 37) % 17) / 17 - 0.5;
       let w, h, t;
       if (wall === "L" || wall === "R") {
-        w = narrow ? 260 : 360; h = narrow ? 190 : 250;
-        const y = lane * H * (narrow ? 0.42 : 0.38) + jitter * H * 0.25;
+        w = narrow ? 250 : 360; h = narrow ? 180 : 250;
+        const y = lane * H * (narrow ? 0.4 : 0.38) + jitter * H * 0.22;
         t = wall === "L" ? `translate3d(${-W}px,${y}px,${z}px) rotateY(90deg)` : `translate3d(${W}px,${y}px,${z}px) rotateY(-90deg)`;
       } else {
         w = 300; h = 220;
@@ -34,33 +50,54 @@ function buildSlots(vw, vh, images) {
       k++;
     }
   });
-  const depthLen = depths * step + 1600;
-  const wallsEls = walls.map((wall) => {
-    const zc = 600 - depthLen / 2;
-    const vertical = wall === "L" || wall === "R";
-    const w = vertical ? depthLen : vw, h = vertical ? vh : depthLen;
-    const t = wall === "L" ? `translate3d(${-W}px,0,${zc}px) rotateY(90deg)`
-      : wall === "R" ? `translate3d(${W}px,0,${zc}px) rotateY(-90deg)`
-      : wall === "T" ? `translate3d(0,${-H}px,${zc}px) rotateX(-90deg)`
-      : `translate3d(0,${H}px,${zc}px) rotateX(90deg)`;
-    return { key: wall, w, h, t, vertical };
-  });
-  return { slots, wallsEls, narrow };
+
+  // Grid: corner rails running down the tunnel + cross lines every GRID px.
+  const GRID = 420;
+  const depthLen = (narrow ? 16 * 230 : depths * step) + 1200;
+  const zc = 500 - depthLen / 2;
+  const lines = [];
+  [-1, 1].forEach((sy) => [-1, 1].forEach((sx) => {
+    if (narrow && sx === 0) return;
+    lines.push({ key: `r${sx}${sy}`, w: depthLen, h: 1, t: `translate3d(${sx * W}px,${sy * H}px,${zc}px) rotateY(90deg)` });
+  }));
+  for (let z = 400; z > 500 - depthLen; z -= GRID) {
+    walls.forEach((wall) => {
+      const t = wall === "L" ? `translate3d(${-W}px,0,${z}px) rotateY(90deg)`
+        : wall === "R" ? `translate3d(${W}px,0,${z}px) rotateY(-90deg)`
+        : wall === "T" ? `translate3d(0,${-H}px,${z}px) rotateX(-90deg)`
+        : `translate3d(0,${H}px,${z}px) rotateX(90deg)`;
+      const vertical = wall === "L" || wall === "R";
+      lines.push({ key: `c${wall}${z}`, w: vertical ? 2 : 2 * W, h: vertical ? 2 * H : 2, t });
+    });
+  }
+  return { slots, lines, narrow };
 }
 
 const supports3D = () => typeof CSS !== "undefined" && CSS.supports && CSS.supports("transform-style", "preserve-3d");
+const isCoarse = () => window.matchMedia("(pointer: coarse)").matches;
 
 export default function Hero() {
   const reduced = usePrefersReducedMotion();
   const status = useOpenStatus(SITE.hours);
-  const sectionRef = useRef(null), worldRef = useRef(null), lockupRef = useRef(null), marqueeRef = useRef(null);
+  const sectionRef = useRef(null), stageRef = useRef(null), worldRef = useRef(null), lockupRef = useRef(null), marqueeRef = useRef(null);
   const planesRef = useRef([]);
   const [size, setSize] = useState(() => ({ w: window.innerWidth, h: window.innerHeight }));
   const [has3D] = useState(supports3D);
 
+  // Rebuild the tunnel only when the WIDTH changes (rotation / desktop resize).
+  // Mobile browsers fire `resize` whenever the address bar shows or hides;
+  // rebuilding then caused the jumps and re-render glitches on phones.
   useEffect(() => {
-    let t;
-    const onResize = () => { clearTimeout(t); t = setTimeout(() => setSize({ w: window.innerWidth, h: window.innerHeight }), 150); };
+    let t, lastW = window.innerWidth;
+    const onResize = () => {
+      clearTimeout(t);
+      t = setTimeout(() => {
+        const w = window.innerWidth;
+        if (w === lastW && isCoarse()) return;
+        lastW = w;
+        setSize({ w, h: window.innerHeight });
+      }, 200);
+    };
     window.addEventListener("resize", onResize);
     return () => window.removeEventListener("resize", onResize);
   }, []);
@@ -73,39 +110,44 @@ export default function Hero() {
   useEffect(() => {
     if (!has3D) return;
     const section = sectionRef.current, world = worldRef.current, lockup = lockupRef.current;
+    const coarse = isCoarse();
+    const planes = planesRef.current.filter(Boolean);
+    const zs = planes.map((el) => +el.dataset.z);
+    const lastO = planes.map(() => -1);
     let raf = 0, visible = true, cur = 0, target = 0, px = 0, py = 0, tx = 0, ty = 0;
+    let lastCam = NaN;
 
     const readProgress = () => {
       const r = section.getBoundingClientRect();
-      const total = r.height - window.innerHeight;
+      // Stage height is a fixed 100svh, so it doesn't jump with the URL bar.
+      const total = r.height - stageRef.current.offsetHeight;
       return total > 0 ? Math.min(1, Math.max(0, -r.top / total)) : 0;
     };
     const apply = (p) => {
-      const cam = reduced ? 0 : p * CAMERA_TRAVEL;
-      world.style.transform = `translateZ(${cam}px) rotateX(${py}deg) rotateY(${px}deg)`;
-      const planes = planesRef.current;
+      const cam = reduced ? 0 : Math.round(p * CAMERA_TRAVEL * 10) / 10;
+      world.style.transform = `translateZ(${cam}px) rotateX(${py.toFixed(2)}deg) rotateY(${px.toFixed(2)}deg)`;
+      if (cam === lastCam) return;
+      lastCam = cam;
       for (let i = 0; i < planes.length; i++) {
-        const el = planes[i];
-        if (!el) continue;
-        const dz = +el.dataset.z + cam;
-        const near = Math.min(1, Math.max(0, (PERSPECTIVE * 0.72 - dz) / 260));
+        const dz = zs[i] + cam;
+        const near = Math.min(1, Math.max(0, (PERSPECTIVE * 0.7 - dz) / 240));
         const far = Math.min(1, Math.max(0.06, (dz + 3600) / 2200));
-        const o = near * far;
-        el.style.opacity = o.toFixed(3);
-        el.style.visibility = o < 0.01 ? "hidden" : "visible";
+        const o = Math.round(near * far * 50) / 50; // quantised: skip no-op style writes
+        if (o !== lastO[i]) { planes[i].style.opacity = o; lastO[i] = o; }
       }
-      if (!reduced) lockup.style.transform = `translate(-50%, calc(-50% - ${p * 60}px)) scale(${1 + p * 0.12})`;
+      if (!reduced) lockup.style.transform = `translate3d(-50%, calc(-50% - ${(p * 60).toFixed(1)}px), 0)`;
     };
     const tick = () => {
-      cur += (target - cur) * 0.09;
-      px += (tx - px) * 0.06; py += (ty - py) * 0.06;
+      // Touch: follow the finger 1:1 (easing felt like lag). Mouse: gentle ease.
+      cur = coarse ? target : cur + (target - cur) * 0.12;
+      px += (tx - px) * 0.08; py += (ty - py) * 0.08;
       apply(cur);
       raf = Math.abs(target - cur) > 0.0005 || Math.abs(tx - px) > 0.01 || Math.abs(ty - py) > 0.01 ? requestAnimationFrame(tick) : 0;
     };
     const kick = () => { if (visible && !raf) raf = requestAnimationFrame(tick); };
     const onScroll = () => { target = readProgress(); kick(); };
     const onPointer = (e) => {
-      if (reduced || e.pointerType === "touch") return;
+      if (reduced || e.pointerType !== "mouse") return;
       tx = (e.clientX / window.innerWidth - 0.5) * 5;
       ty = -(e.clientY / window.innerHeight - 0.5) * 3.5;
       kick();
@@ -131,7 +173,7 @@ export default function Hero() {
 
   return (
     <section className="hero" id="home" aria-labelledby="hero-title" ref={sectionRef}>
-      <div className="hero-stage">
+      <div className="hero-stage" ref={stageRef}>
         {!has3D && (
           <div className="hero-static" aria-hidden="true">
             {SITE.hero.tunnelImages.slice(0, 12).map((src) => <img key={src} src={src} alt="" loading="lazy" />)}
@@ -140,13 +182,14 @@ export default function Hero() {
         {has3D && (
           <div className="tunnel" aria-hidden="true">
             <div className="tunnel-world" ref={worldRef}>
-              {layout.wallsEls.map((w) => (
-                <div key={w.key} className={`t-wall${w.vertical ? "" : " h"}`} style={{ width: w.w, height: w.h, marginLeft: -w.w / 2, marginTop: -w.h / 2, transform: w.t }} />
+              {layout.lines.map((l) => (
+                <div key={l.key} className="t-line" style={{ width: l.w, height: l.h, marginLeft: -l.w / 2, marginTop: -l.h / 2, transform: l.t }} />
               ))}
               {layout.slots.map((s, i) => (
                 <div key={s.key} className="t-plane" data-z={s.z} ref={(el) => (planesRef.current[i] = el)}
+                  
                   style={{ width: s.w, height: s.h, marginLeft: -s.w / 2, marginTop: -s.h / 2, transform: s.t }}>
-                  <img src={s.src} alt="" decoding="async" loading={i < 16 ? "eager" : "lazy"} draggable="false"
+                  <img src={s.src} alt="" decoding="async" loading={i < 12 ? "eager" : "lazy"} width={s.w} height={s.h} draggable="false"
                     onError={(e) => (e.currentTarget.style.visibility = "hidden")} />
                 </div>
               ))}
